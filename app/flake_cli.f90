@@ -23,8 +23,9 @@ PROGRAM flake_cli
     Q_bot_flk, I_atm_flk, I_snow_flk, I_ice_flk, I_w_flk, &
     I_h_flk, I_bot_flk, I_intm_0_h_flk, I_intm_h_D_flk, &
     Q_star_flk, u_star_w_flk, w_star_sfc_flk, dMsnowdt_flk
-  USE SfcFlx, ONLY: SfcFlx_lwradatm, SfcFlx_lwradwsfc, SfcFlx_momsenlat, &
-                    SfcFlx_spechum, c_lwrad_emis
+  USE SfcFlx, ONLY: SfcFlx_lwradatm, SfcFlx_lwradwsfc, &
+                    SfcFlx_spechum, SfcFlx_satwvpres, SfcFlx_rhoair, c_lwrad_emis, &
+                    Q_mom_a_sf, Q_sens_a_sf, Q_lat_a_sf
 
   IMPLICIT NONE
 
@@ -111,7 +112,7 @@ PROGRAM flake_cli
   REAL(ireals) :: T_a_k, e_a_Pa, q_a_in, Q_lw_in, dMsnow_in
   REAL(ireals) :: sim_time_days
   REAL(ireals) :: ufr_a, ufr_w, Wconv, Qw, Q_se, Q_la, I_w_diag, Q_lwa, Q_lww, Qbot_diag
-  REAL(ireals) :: Q_mom, Q_sens, Q_lat, Q_watvap, rho_air
+  REAL(ireals) :: rho_air
 
   ! CLI arguments and IO
   CHARACTER(LEN=256) :: nml_filename, arg, nml_dir, resolved_meteofile, resolved_outputfile
@@ -243,6 +244,11 @@ PROGRAM flake_cli
   ! nband_optic and frac_optic are read from &TRANSPARENCY for namelist compatibility only.
   opt_w = opticpar_water_ref
   opt_w%extincoef_optic(1) = extincoef_optic
+  ! Ice and snow optics are not configurable via the namelist; set them to the
+  ! opaque defaults explicitly. flake_interface preserves caller-provided
+  ! optical parameters, so uninitialized derived types must never be passed.
+  opt_i = opticpar_ice_opaque
+  opt_s = opticpar_snow_opaque
   opt_i = opticpar_ice_opaque
   opt_s = opticpar_snow_opaque
   alb_w = albedo_water_ref
@@ -304,17 +310,21 @@ PROGRAM flake_cli
                          T_snow_o, T_ice_o, T_mnw_o, T_wML_o, T_bot_o, T_B1_o, &
                          C_T_o, h_snow_o, h_ice_o, h_ML_o, H_B1_o, T_sfc_o)
 
-    ! Diagnostics
-    CALL SfcFlx_momsenlat(z_wind_m(1), z_Taqa_m(1), fetch_lk, &
-                          U_a_in, T_a_k, q_a_in, T_sfc, P_a, h_ice, &
-                          Q_mom, Q_sens, Q_lat, Q_watvap)
-    rho_air = P_a / (287.058_ireals * T_a_k)
-    ufr_a   = SQRT(MAX(0.0_ireals, -Q_mom / rho_air))
+    ! Diagnostics: reuse surface fluxes stored in SfcFlx by flake_interface's
+    ! call to SfcFlx_momsenlat (computed with previous-step T_sfc and h_ice).
+    ! Air density at the surface matches SfcFlx_momsenlat (saturation specific
+    ! humidity at T_sfc, then SfcFlx_rhoair(T_s, q_s, P_a)). Do not use
+    ! u_star_a_sf directly for ufr_a because it stores u_star_st rather than
+    ! SQRT(-Q_mom / rho_air) when molecular or convective limits apply.
+    rho_air = SfcFlx_rhoair(T_sfc, &
+                            SfcFlx_spechum(SfcFlx_satwvpres(T_sfc, h_ice), P_a), &
+                            P_a)
+    ufr_a   = SQRT(MAX(0.0_ireals, -Q_mom_a_sf / rho_air))
     ufr_w   = u_star_w_flk
     Wconv   = w_star_sfc_flk
     Qw      = Q_w_flk
-    Q_se    = Q_sens
-    Q_la    = Q_lat
+    Q_se    = Q_sens_a_sf
+    Q_la    = Q_lat_a_sf
     I_w_diag = I_w_flk
     Q_lwa   = Q_lw_in
     Q_lww   = -SfcFlx_lwradwsfc(T_sfc)
