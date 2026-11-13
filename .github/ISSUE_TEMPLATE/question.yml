@@ -1,0 +1,20 @@
+name: Question / Integration Help
+description: Ask a question about compiling FLake, configuring namelists, or coupling the Fortran library.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your Question
+      description: Ask clearly what you would like help with.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Environment & Setup Context
+      description: Share your compiler/build setup, target host model (if coupling), or namelist parameters tried.
+    validations:
+      required: false

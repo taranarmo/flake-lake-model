@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a bug in the Fortran 90 core physics, CLI driver, build system, Docker image, or WASM compilation.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in the FLake core model repository.
+        If the issue only affects the browser UI, forcing mode controls, or website pages, please file it in [`taranarmo/flake-lake-model-wasm`](https://github.com/taranarmo/flake-lake-model-wasm/issues/new/choose).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which component of the core repository is affected?
+      options:
+        - Core Physics / Parameterizations (src/flake.f90, SfcFlx.f90, *.incf)
+        - 1D Interface / C ABI (src/src_flake_interface_1D.f90)
+        - CLI Driver & Namelist Parsing (app/flake_cli.f90)
+        - Build System (CMake, GNU Make, Nix)
+        - Docker / OCI Container Runtime
+        - LFortran / WebAssembly Target (test/build_and_test_wasm.sh, test/test_wasm.js)
+        - Verification Examples / Reference Outputs (examples/)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Build / Runtime Environment
+      description: How are you building or running FLake?
+      options:
+        - Native Linux (gfortran + CMake / Make)
+        - Native macOS (gfortran + CMake / Make)
+        - Windows / WSL / MSYS2
+        - Nix (nix build / nix develop)
+        - Docker / OCI Container (ghcr.io/taranarmo/flake-lake-model)
+        - LFortran / WASM (nix build .#wasm or build_and_test_wasm.sh)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: A clear and concise description of the defect or physical/numerical anomaly.
+      placeholder: Describe what went wrong...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce & Configuration
+      description: Provide the exact command, `.nml` namelist settings, or minimal forcing input needed to reproduce the issue, plus compiler/tool versions (e.g., `gfortran --version`, `cmake --version`, `lfortran --version`).
+      value: |
+        1. Build with ...
+        2. Run `./build/flake ...`
+        3. Namelist / parameters ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What output, state evolution, or exit status did you expect, and what did you observe instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Compiler Output, Runtime Logs, or Result Snippet
+      description: Paste relevant terminal output, `.rslt` lines, or error messages.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I searched existing open issues to make sure this is not a duplicate.
+          required: true

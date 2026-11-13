@@ -1,0 +1,21 @@
+name: Documentation & Examples
+description: Report unclear build steps, namelist documentation gaps, or issues with example cases.
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: File or Section
+      description: Which file or section needs improvement (e.g., `README.md`, `examples/Heiligensee80-96`, `src/src_flake_interface_1D.f90` comments)?
+      placeholder: "e.g., README.md (Docker Container Runtime)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: What Is Missing or Unclear?
+      description: Describe the documentation gap, inaccuracy, or suggested improvement.
+    validations:
+      required: true

@@ -1,0 +1,41 @@
+name: Feature Request
+description: Propose a new physics option, CLI flag, C ABI capability, packaging improvement, or test case.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Core Fortran Physics / Parameterizations
+        - CLI Driver / Namelist & Output Formats
+        - Library / C ABI / Coupled Model Integration
+        - Build System / Packaging (CMake, Nix, Docker)
+        - Test Suite & Verification Benchmarks
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation & Use Case
+      description: What scientific, operational, or developer workflow does this support?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Describe any API/namelist changes, backwards-compatibility considerations, and LFortran WASM compatibility if modifying `src/`.
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Scientific References or Prior Art
+      description: Link relevant papers, host-model conventions (e.g., ICON, COSMO, IFS), or related PRs/issues.
+    validations:
+      required: false

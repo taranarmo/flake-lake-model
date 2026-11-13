@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: WebAssembly App, Browser UI, or Portal Issue
+    url: https://github.com/taranarmo/flake-lake-model-wasm/issues/new/choose
+    about: Report UI, browser, forcing mode, or website bugs in the interactive WebAssembly app.
+  - name: Online WebAssembly Simulator
+    url: https://taranarmo.github.io/flake-lake-model-wasm/model/
+    about: Run FLake interactively in the browser without installing Fortran or CMake.
