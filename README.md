@@ -1,8 +1,12 @@
 # FLake: Fresh-water Lake Model
 
+[![JupyterLite](https://jupyterlite.rtfd.io/en/latest/_static/badge.svg)](https://taranarmo.github.io/flake-lake-model-wasm/jupyter/lab/index.html?path=01_FLake_Fortran_Playground.ipynb)
+
 FLake is a 1D thermodynamic bulk lake parameterization scheme designed for numerical weather prediction, climate models, and limnological applications. It simulates the evolving vertical temperature profile and energy budget of fresh-water lakes of varying depths.
 
-An interactive browser-based runtime compiled to WebAssembly is available at [flake-lake-model-wasm](https://github.com/taranarmo/flake-lake-model-wasm) ([Live Simulator](https://taranarmo.github.io/flake-lake-model-wasm/)).
+### Try in Your Browser (Zero Installation)
+- **Interactive WebAssembly Simulator:** [Live Simulator](https://taranarmo.github.io/flake-lake-model-wasm/model/) via [flake-lake-model-wasm](https://github.com/taranarmo/flake-lake-model-wasm)
+- **JupyterLite Notebooks (Fortran & Python):** [Launch JupyterLite Lab](https://taranarmo.github.io/flake-lake-model-wasm/jupyter/lab/index.html?path=01_FLake_Fortran_Playground.ipynb) featuring interactive Fortran 90 (`xeus-lfortran`) and Python (`xeus-python` with `numpy` & `matplotlib`) notebooks with FLake examples, forcing data generation, and visualization.
 
 ## Model Overview
 
