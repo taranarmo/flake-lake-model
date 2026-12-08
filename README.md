@@ -107,6 +107,10 @@ docker run --rm flake:latest /opt/flake/examples/Stechlin94-98/Stechlin94-98.nml
 - `app/`: Standalone CLI driver executable.
 - `examples/`: Validation namelists, meteorological forcing files, and reference outputs.
 
+## Modifications to Original FLake Source
+
+`src/` is derived from the original DWD/IGB FLake Fortran 90 source code. Four files in `src/` carry targeted maintenance fixes (while the core physics routines in `src/flake_driver.incf` and `src/SfcFlx*` remain untouched). These changes have not yet been reviewed or approved by the original model authors and are documented in full in [UPSTREAM_CHANGES.md](UPSTREAM_CHANGES.md).
+
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
