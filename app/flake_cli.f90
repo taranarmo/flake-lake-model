@@ -274,7 +274,7 @@ PROGRAM flake_cli
   ! Output initial state at t = 0
   WRITE(30, '(1X, I5, 23(1X, G13.5e4))') &
     0, 0.0_ireals, &
-    T_sfc - tpl_T_f, T_wML - tpl_T_f, T_bot - tpl_T_f, &
+    T_sfc - tpl_T_f, T_mnw - tpl_T_f, T_bot - tpl_T_f, &
     0.0_ireals, 0.0_ireals, 0.0_ireals, &
     0.0_ireals, 0.0_ireals, 0.0_ireals, &
     0.0_ireals, 0.0_ireals, 0.0_ireals, &
@@ -348,7 +348,7 @@ PROGRAM flake_cli
     IF (MOD(istep, save_interval_n) == 0) THEN
       WRITE(30, '(1X, I5, 23(1X, G13.5e4))') &
         istep, sim_time_days, &
-        T_sfc - tpl_T_f, T_wML - tpl_T_f, T_bot - tpl_T_f, &
+        T_sfc - tpl_T_f, T_mnw - tpl_T_f, T_bot - tpl_T_f, &
         ufr_a, ufr_w, Wconv, &
         Qw, Q_se, Q_la, &
         I_w_diag, Q_lwa, Q_lww, &
