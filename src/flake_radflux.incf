@@ -127,9 +127,13 @@ INTEGER (KIND = iintegers) :: & ! Help variable(s)
   IF(h_ML_p_flk.GE.h_ML_min_flk) THEN           ! Integral-mean radiation flux over the mixed layer
     I_intm_0_h_flk = 0._ireals
     DO i=1, opticpar_water%nband_optic
-      I_intm_0_h_flk = I_intm_0_h_flk +                                &
-      opticpar_water%frac_optic(i)/opticpar_water%extincoef_optic(i)*  &
-      (1._ireals - EXP(-opticpar_water%extincoef_optic(i)*h_ML_p_flk))
+      IF (opticpar_water%extincoef_optic(i)*h_ML_p_flk < 1.0E-6_ireals) THEN
+        I_intm_0_h_flk = I_intm_0_h_flk + opticpar_water%frac_optic(i)*h_ML_p_flk
+      ELSE
+        I_intm_0_h_flk = I_intm_0_h_flk +                                &
+          opticpar_water%frac_optic(i)/opticpar_water%extincoef_optic(i)* &
+          (1._ireals - EXP(-opticpar_water%extincoef_optic(i)*h_ML_p_flk))
+      END IF
     END DO 
     I_intm_0_h_flk = I_w_flk*I_intm_0_h_flk/h_ML_p_flk
   ELSE
@@ -139,10 +143,14 @@ INTEGER (KIND = iintegers) :: & ! Help variable(s)
   IF(h_ML_p_flk.LE.depth_w-h_ML_min_flk) THEN   ! Integral-mean radiation flux over the thermocline
     I_intm_h_D_flk = 0._ireals 
     DO i=1, opticpar_water%nband_optic
-      I_intm_h_D_flk = I_intm_h_D_flk +                                &
-      opticpar_water%frac_optic(i)/opticpar_water%extincoef_optic(i)*  &
-      ( EXP(-opticpar_water%extincoef_optic(i)*h_ML_p_flk)             &
-      - EXP(-opticpar_water%extincoef_optic(i)*depth_w) )
+      IF (opticpar_water%extincoef_optic(i)*depth_w < 1.0E-6_ireals) THEN
+        I_intm_h_D_flk = I_intm_h_D_flk + opticpar_water%frac_optic(i)*(depth_w - h_ML_p_flk)
+      ELSE
+        I_intm_h_D_flk = I_intm_h_D_flk +                                &
+          opticpar_water%frac_optic(i)/opticpar_water%extincoef_optic(i)* &
+          ( EXP(-opticpar_water%extincoef_optic(i)*h_ML_p_flk)           &
+          - EXP(-opticpar_water%extincoef_optic(i)*depth_w) )
+      END IF
     END DO 
     I_intm_h_D_flk = I_w_flk*I_intm_h_D_flk/(depth_w-h_ML_p_flk)
   ELSE
