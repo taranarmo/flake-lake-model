@@ -180,12 +180,13 @@ LOGICAL :: &
 
 These were found during the 2026-12 review. They are left unchanged in `src/` because fixing them
 would change upstream physics or the binary interface; drivers work around them instead.
+The C API (`app/flake_capi.f90`, see the repository additions below) is such a driver.
 
 | Issue | Where | Workaround |
 |---|---|---|
-| A water extinction coefficient of 0 divides by zero (`conv_equil_h_scale/extincoef_water_typ`): Inf, or an FP trap with `-ffpe-trap` | `src/flake_driver.incf:465` | The CLI rejects `extincoef_optic <= 0`; the WASM engine clamps it to >= 0.001 m⁻¹ |
-| Drivers that call `flake_radflux` directly bypass the `nband_optic` bounds check added to `flake_interface` | `src/flake_radflux.incf` | Call through `flake_interface`, or validate `nband_optic` yourself |
-| `flake_interface` is not `BIND(C)`: the symbol is compiler-mangled (`flake_interface_` with gfortran) and the `opticpar_medium` layout is compiler-dependent | `src/src_flake_interface_1D.f90` | The WASM engine relies on LFortran's layout (`flake-engine.js` `allocOptic`). A C wrapper is not added yet; it needs a decision on how to pass `opticpar` |
+| A water extinction coefficient of 0 divides by zero (`conv_equil_h_scale/extincoef_water_typ`): Inf, or an FP trap with `-ffpe-trap` | `src/flake_driver.incf:465` | The CLI rejects `extincoef_optic <= 0`; the C API returns `FLAKE_ERR_OPTICS` for any used band with an extinction coefficient <= 0; the WASM engine clamps it to >= 0.001 m⁻¹ |
+| Drivers that call `flake_radflux` directly bypass the `nband_optic` bounds check added to `flake_interface` | `src/flake_radflux.incf` | Call through `flake_interface`, or validate `nband_optic` yourself (the C API returns `FLAKE_ERR_NBAND`) |
+| `flake_interface` is not `BIND(C)`: the symbol is compiler-mangled (`flake_interface_` with gfortran) and the `opticpar_medium` layout is compiler-dependent | `src/src_flake_interface_1D.f90` | **Addressed by a wrapper** (`app/flake_capi.f90`, `include/flake.h`, library `libflake`): `BIND(C)` functions that take the optics as plain `nband`/`frac`/`extincoef` arrays and build `opticpar_medium` on the Fortran side. `flake_interface` itself is unchanged and still not `BIND(C)`, because the WASM engine calls it positionally and relies on LFortran's layout (`flake-engine.js` `allocOptic`) |
 | `c_relax_C` is a compile-time `PARAMETER`, so a namelist cannot change it | `src/flake_parameters.f90:60` | The CLI warns when the namelist sets it |
 | With daily steps and no snow, the ice-surface temperature can reach −40 to −58 °C under −11 °C air (seen identically in the IGB binaries, e.g. Müggelsee rows 740 and 1844). Unclear whether it is a bug or an explicit-step instability | ice/snow heat balance in `src/flake_driver.incf` | Do not benchmark `T_ice`/`Ts` under ice; prefer sub-daily steps |
 | Albedo arguments are `INTENT(INOUT)` but always overwritten | `src/src_flake_interface_1D.f90:218–224` | Original upstream design; see section 1 above |
@@ -215,6 +216,8 @@ The following files were added for packaging, execution, building, and testing a
   - The initial `T_bot` is taken from the namelist. IGB starts from 3.98 °C (the temperature of maximum density) when the namelist says 4 °C.
   - The thermocline shape function is upstream FLake's (`C_T_max = 0.8`). The IGB binaries use a modified, unpublished one (`C_T` ≤ e^-2 ≈ 0.718 in stratified periods). This is a deviation on the IGB side, so `src/` is deliberately not changed to match it.
   - Surface air pressure is the namelist variable `p_a_pa` (default 101325 Pa; IGB used 1.0E5).
-- `CMakeLists.txt`, `Makefile`, `flake.nix`, `flake.lock` — build and Nix definitions
+- `app/flake_capi.f90` and `include/flake.h` — C API (shared library `libflake`): `BIND(C)` wrappers around `flake_interface` that use only interoperable types and return a status code for invalid input. `flake_step` makes the same `flake_interface` call as the CLI and returns the CLI's diagnostics. `flake_init_state`, `flake_forcing` and `flake_coriolis` reproduce the CLI's initial state and derived forcing. The file is in `app/`, not `src/`: like the CLI it is a driver with no physics, and `src/` holds only the original FLake sources tracked by this document. Adding it changed nothing in `src/`; `flake_interface` keeps its signature and symbol.
+- `python/` — Python bindings (`flake_lake`, ctypes over the C API) with unit tests and a test that the bindings reproduce the CLI output of every example
+- `CMakeLists.txt`, `Makefile`, `flake.nix`, `flake.lock` — build and Nix definitions (CMake option `FLAKE_BUILD_SHARED` builds `libflake`; the flake has a `python` package and check)
 - `Dockerfile`, `.github/workflows/` — container and CI definitions
-- `test/` — WebAssembly build and smoke-test harness, and `compare_reference.py` (ctest regression comparison against the `.test` references)
+- `test/` — WebAssembly build and smoke-test harness, `compare_reference.py` (ctest regression comparison against the `.test` references), and `capi_smoke.c` (C API smoke test)
