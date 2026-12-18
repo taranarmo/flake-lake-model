@@ -1,0 +1,11 @@
+# Weekly PRs bumping the GitHub Actions used by the workflows (CI runs on each PR).
+# Nix inputs are updated by .github/workflows/flake-update.yml instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

@@ -1,0 +1,65 @@
+name: Weekly Nix input update
+
+# Updates the external flake inputs (nixpkgs flake-utils), runs the full checks, and pushes the new
+# flake.lock straight to master when they pass. When they fail, it opens (or comments on) an
+# issue instead, leaving master untouched. Pushes made with GITHUB_TOKEN do not trigger other
+# workflows, so this job runs the checks itself.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: flake-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Update flake inputs
+        id: update
+        run: |
+          nix flake update nixpkgs flake-utils
+          if git diff --quiet flake.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff flake.lock | head -100
+          fi
+
+      - name: Run checks
+        id: checks
+        if: steps.update.outputs.changed == 'true'
+        continue-on-error: true
+        run: nix flake check -L
+
+      - name: Push updated flake.lock
+        if: steps.update.outputs.changed == 'true' && steps.checks.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(nix): weekly update of nixpkgs flake-utils" flake.lock
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Report failure
+        if: steps.update.outputs.changed == 'true' && steps.checks.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Weekly Nix input update fails checks"
+          body="Updating \`nixpkgs flake-utils\` breaks the checks: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          num=$(gh issue list --state open --search "$title in:title" --json number -q '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+          exit 1
