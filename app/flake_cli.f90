@@ -1,12 +1,27 @@
 !==============================================================================
 ! FLake Standalone CLI Driver
-! 
+!
 ! Reads namelist parameters and meteorological forcing, advances the FLake
 ! 1D lake model, and writes simulated temperature, mixed-layer depth,
 ! ice cover, and surface flux diagnostics.
+!
+! Exit codes:
+!   0  success (also when the meteo file ends before time_step_number steps;
+!      a warning is printed to stderr in that case)
+!   1  usage error or namelist file not found
+!   2  namelist file cannot be opened or a namelist group cannot be parsed
+!   3  meteorological forcing file not found
+!   4  meteorological forcing file cannot be opened
+!   5  output file cannot be opened
+!   6  invalid namelist parameter value(s)
+!   7  meteorological forcing file cannot be parsed or contains no records
+!
+! Errors, warnings and notices are written to stderr; the run summary is
+! written to stdout.
 !==============================================================================
 
 PROGRAM flake_cli
+  USE, INTRINSIC :: iso_fortran_env, ONLY: ERROR_UNIT, IOSTAT_END
   USE data_parameters, ONLY: ireals, iintegers
   USE flake_derivedtypes
   USE flake_parameters, ONLY: tpl_T_f, tpl_rho_w_r
@@ -53,6 +68,16 @@ PROGRAM flake_cli
     END SUBROUTINE flake_interface
   END INTERFACE
 
+  ! Defaults of namelist parameters that are accepted for compatibility with
+  ! the original FLake namelists but are not used by this driver. Setting any
+  ! of them to a different value triggers a warning.
+  INTEGER, PARAMETER :: yearlength_def = 365
+  INTEGER, PARAMETER :: niter_per_max_def = 1
+  REAL(ireals), PARAMETER :: z_Tw_m_def = 0.0_ireals
+  REAL(ireals), PARAMETER :: c_relax_c_def = 0.003_ireals
+  INTEGER, PARAMETER :: nband_optic_def = 1
+  REAL(ireals), PARAMETER :: frac_optic_def = 1.0_ireals
+
   ! Namelist parameters
   REAL(ireals) :: del_time_lk = 86400.0_ireals
   INTEGER :: time_step_number = 100
@@ -60,14 +85,15 @@ PROGRAM flake_cli
   REAL(ireals) :: T_wML_in = 4.0_ireals
   REAL(ireals) :: T_bot_in = 4.0_ireals
   REAL(ireals) :: h_ML_in = 3.0_ireals
-  INTEGER :: yearlength = 365
-  INTEGER :: niter_per_max = 1
+  INTEGER :: yearlength = yearlength_def
+  INTEGER :: niter_per_max = niter_per_max_def
 
   REAL(ireals) :: z_wind_m(1) = 10.0_ireals
   REAL(ireals) :: z_Taqa_m(1) = 2.0_ireals
-  REAL(ireals) :: z_Tw_m(1) = 0.0_ireals
+  REAL(ireals) :: z_Tw_m(1) = z_Tw_m_def
   CHARACTER(LEN=256) :: meteofile = 'meteofile.dat'
   CHARACTER(LEN=256) :: outputfile = 'flake.rslt'
+  REAL(ireals) :: p_a_pa = 101325.0_ireals   ! Surface air pressure [Pa] (IGB setup: 1.0E5)
 
   REAL(ireals) :: depth_w_lk = 5.0_ireals
   REAL(ireals) :: fetch_lk = 2000.0_ireals
@@ -75,10 +101,10 @@ PROGRAM flake_cli
   REAL(ireals) :: depth_bs_lk = 5.0_ireals
   REAL(ireals) :: T_bs_lk = 4.0_ireals
   REAL(ireals) :: latitude_lk = 52.0_ireals
-  REAL(ireals) :: c_relax_c = 0.003_ireals
+  REAL(ireals) :: c_relax_c = c_relax_c_def
 
-  INTEGER :: nband_optic = 1
-  REAL(ireals) :: frac_optic = 1.0_ireals
+  INTEGER :: nband_optic = nband_optic_def
+  REAL(ireals) :: frac_optic = frac_optic_def
   REAL(ireals) :: extincoef_optic = 1.0_ireals
   REAL(ireals) :: gamin = 0.0_ireals
   REAL(ireals) :: gamax = 0.0_ireals
@@ -90,7 +116,7 @@ PROGRAM flake_cli
 
   NAMELIST /SIMULATION_PARAMS/ del_time_lk, time_step_number, save_interval_n, &
                                T_wML_in, T_bot_in, h_ML_in, yearlength, niter_per_max
-  NAMELIST /METEO/ z_wind_m, z_Taqa_m, z_Tw_m, meteofile, outputfile
+  NAMELIST /METEO/ z_wind_m, z_Taqa_m, z_Tw_m, meteofile, outputfile, p_a_pa
   NAMELIST /LAKE_PARAMS/ depth_w_lk, fetch_lk, sediments_on, depth_bs_lk, &
                          T_bs_lk, latitude_lk, c_relax_c
   NAMELIST /TRANSPARENCY/ nband_optic, frac_optic, extincoef_optic, &
@@ -104,7 +130,6 @@ PROGRAM flake_cli
   REAL(ireals) :: par_coriolis
   REAL(ireals), PARAMETER :: pi = 3.14159265358979323846_ireals
   REAL(ireals), PARAMETER :: omega_earth = 7.292115e-5_ireals
-  REAL(ireals), PARAMETER :: P_a = 101325.0_ireals
 
   ! Meteo step inputs
   INTEGER :: istep, istep_read, num_steps_done
@@ -115,38 +140,59 @@ PROGRAM flake_cli
   REAL(ireals) :: rho_air
 
   ! CLI arguments and IO
-  CHARACTER(LEN=256) :: nml_filename, arg, nml_dir, resolved_meteofile, resolved_outputfile
-  INTEGER :: num_args, ios, slash_pos
+  CHARACTER(LEN=1024) :: nml_filename, arg, nml_dir, resolved_meteofile, resolved_outputfile
+  CHARACTER(LEN=1024) :: output_override
+  CHARACTER(LEN=1024) :: meteo_line
+  CHARACTER(LEN=512) :: errmsg
+  INTEGER :: num_args, ios, slash_pos, meteo_line_no, n_invalid
   LOGICAL :: file_exists
 
   ! Check CLI arguments
   num_args = COMMAND_ARGUMENT_COUNT()
+  nml_filename = 'flake.nml'
+  output_override = ''
   IF (num_args >= 1) THEN
     CALL GET_COMMAND_ARGUMENT(1, arg)
     IF (TRIM(arg) == '-h' .OR. TRIM(arg) == '--help') THEN
       PRINT '(A)', 'FLake: Fresh-water Lake Model (1D CLI Driver)'
       PRINT '(A)', 'Usage:'
-      PRINT '(A)', '  flake [namelist_file.nml]'
+      PRINT '(A)', '  flake [namelist_file.nml [output_path]]'
+      PRINT '(A)', ''
+      PRINT '(A)', '  namelist_file.nml  configuration file (default: flake.nml)'
+      PRINT '(A)', '  output_path        optional override of the namelist outputfile:'
+      PRINT '(A)', '                     an existing directory (or a path ending in /) receives'
+      PRINT '(A)', '                     a file named like outputfile; anything else is used as'
+      PRINT '(A)', '                     the output file path (relative to the current directory).'
       PRINT '(A)', ''
       PRINT '(A)', 'Namelists expected in configuration file:'
       PRINT '(A)', '  &SIMULATION_PARAMS (del_time_lk, time_step_number, save_interval_n, T_wML_in, T_bot_in, h_ML_in, yearlength, niter_per_max)'
-      PRINT '(A)', '  &METEO             (z_wind_m, z_Taqa_m, z_Tw_m, meteofile, outputfile)'
+      PRINT '(A)', '  &METEO             (z_wind_m, z_Taqa_m, z_Tw_m, meteofile, outputfile, p_a_pa)'
       PRINT '(A)', '  &LAKE_PARAMS       (depth_w_lk, fetch_lk, sediments_on, depth_bs_lk, T_bs_lk, latitude_lk, c_relax_c)'
       PRINT '(A)', '  &TRANSPARENCY      (nband_optic, frac_optic, extincoef_optic, gamin, gamax, m1, m2, sigm, variablegamma, oldreplace)'
+      PRINT '(A)', '  yearlength, niter_per_max, z_Tw_m, c_relax_c, nband_optic, frac_optic and'
+      PRINT '(A)', '  gamin..oldreplace are accepted for compatibility but not used.'
+      PRINT '(A)', ''
+      PRINT '(A)', 'Exit codes: 0 ok, 1 usage/namelist not found, 2 namelist read error,'
+      PRINT '(A)', '  3/4 meteo file missing/unreadable, 5 output file error,'
+      PRINT '(A)', '  6 invalid parameter value, 7 meteo file parse error or empty.'
       PRINT '(A)', ''
       PRINT '(A)', 'Example:'
-      PRINT '(A)', '  flake examples/Heiligensee80-96/Heiligensee80-96.nml'
+      PRINT '(A)', '  flake examples/Heiligensee80-96/Heiligensee80-96.nml /tmp/'
       STOP
     END IF
     nml_filename = TRIM(arg)
-  ELSE
-    nml_filename = 'flake.nml'
+  END IF
+  IF (num_args >= 2) CALL GET_COMMAND_ARGUMENT(2, output_override)
+  IF (num_args > 2) THEN
+    WRITE(ERROR_UNIT, '(A)') 'Error: too many arguments.'
+    WRITE(ERROR_UNIT, '(A)') 'Run with --help for usage instructions.'
+    STOP 1
   END IF
 
   INQUIRE(FILE=TRIM(nml_filename), EXIST=file_exists)
   IF (.NOT. file_exists) THEN
-    WRITE(*, '(A, A)') 'Error: Namelist file not found: ', TRIM(nml_filename)
-    WRITE(*, '(A)') 'Run with --help for usage instructions.'
+    WRITE(ERROR_UNIT, '(A, A)') 'Error: Namelist file not found: ', TRIM(nml_filename)
+    WRITE(ERROR_UNIT, '(A)') 'Run with --help for usage instructions.'
     STOP 1
   END IF
 
@@ -157,36 +203,68 @@ PROGRAM flake_cli
     nml_dir = nml_filename(1:slash_pos)
   END IF
 
-  ! Open and read namelist
+  ! Open and read namelist. A missing group means "use defaults"; any other
+  ! read error (unknown variable, bad value, ...) is fatal.
   OPEN(UNIT=10, FILE=TRIM(nml_filename), STATUS='OLD', ACTION='READ', IOSTAT=ios)
   IF (ios /= 0) THEN
-    WRITE(*, '(A, A)') 'Error opening namelist file: ', TRIM(nml_filename)
+    WRITE(ERROR_UNIT, '(A, A)') 'Error opening namelist file: ', TRIM(nml_filename)
     STOP 2
   END IF
 
-  READ(10, NML=SIMULATION_PARAMS, IOSTAT=ios)
-  IF (ios /= 0) THEN
-    WRITE(*, '(A)') 'Warning: could not read &SIMULATION_PARAMS namelist, using defaults'
-  END IF
+  READ(10, NML=SIMULATION_PARAMS, IOSTAT=ios, IOMSG=errmsg)
+  CALL check_nml_read('SIMULATION_PARAMS')
   REWIND(10)
 
-  READ(10, NML=METEO, IOSTAT=ios)
-  IF (ios /= 0) THEN
-    WRITE(*, '(A)') 'Warning: could not read &METEO namelist, using defaults'
-  END IF
+  READ(10, NML=METEO, IOSTAT=ios, IOMSG=errmsg)
+  CALL check_nml_read('METEO')
   REWIND(10)
 
-  READ(10, NML=LAKE_PARAMS, IOSTAT=ios)
-  IF (ios /= 0) THEN
-    WRITE(*, '(A)') 'Warning: could not read &LAKE_PARAMS namelist, using defaults'
-  END IF
+  READ(10, NML=LAKE_PARAMS, IOSTAT=ios, IOMSG=errmsg)
+  CALL check_nml_read('LAKE_PARAMS')
   REWIND(10)
 
-  READ(10, NML=TRANSPARENCY, IOSTAT=ios)
-  IF (ios /= 0) THEN
-    WRITE(*, '(A)') 'Warning: could not read &TRANSPARENCY namelist, using defaults'
-  END IF
+  READ(10, NML=TRANSPARENCY, IOSTAT=ios, IOMSG=errmsg)
+  CALL check_nml_read('TRANSPARENCY')
   CLOSE(10)
+
+  ! Validate simulation inputs
+  n_invalid = 0
+  CALL require(time_step_number >= 1, 'time_step_number', REAL(time_step_number, ireals), 'must be >= 1')
+  CALL require(save_interval_n >= 1, 'save_interval_n', REAL(save_interval_n, ireals), 'must be >= 1')
+  CALL require(del_time_lk > 0.0_ireals, 'del_time_lk', del_time_lk, 'must be > 0')
+  CALL require(T_wML_in >= 0.0_ireals, 'T_wML_in', T_wML_in, 'must be >= 0 C (initial water is liquid)')
+  CALL require(T_bot_in >= 0.0_ireals, 'T_bot_in', T_bot_in, 'must be >= 0 C (initial water is liquid)')
+  CALL require(depth_w_lk > 0.0_ireals, 'depth_w_lk', depth_w_lk, 'must be > 0')
+  CALL require(h_ML_in >= 0.0_ireals .AND. h_ML_in <= depth_w_lk, 'h_ML_in', h_ML_in, &
+               'must satisfy 0 <= h_ML_in <= depth_w_lk')
+  CALL require(fetch_lk > 0.0_ireals, 'fetch_lk', fetch_lk, 'must be > 0')
+  IF (sediments_on) THEN
+    CALL require(depth_bs_lk > 0.0_ireals, 'depth_bs_lk', depth_bs_lk, 'must be > 0 when sediments_on')
+  END IF
+  CALL require(ABS(latitude_lk) <= 90.0_ireals, 'latitude_lk', latitude_lk, 'must be within [-90, 90]')
+  CALL require(z_wind_m(1) > 0.0_ireals, 'z_wind_m(1)', z_wind_m(1), 'must be > 0')
+  CALL require(z_Taqa_m(1) > 0.0_ireals, 'z_Taqa_m(1)', z_Taqa_m(1), 'must be > 0')
+  CALL require(p_a_pa > 0.0_ireals, 'p_a_pa', p_a_pa, 'must be > 0 (air pressure in Pa)')
+  CALL require(extincoef_optic > 0.0_ireals, 'extincoef_optic', extincoef_optic, 'must be > 0')
+  IF (n_invalid > 0) THEN
+    WRITE(ERROR_UNIT, '(A, I0, A, A)') 'Error: ', n_invalid, ' invalid parameter value(s) in ', TRIM(nml_filename)
+    STOP 6
+  END IF
+
+  ! Parameters that are read for namelist compatibility but have no effect
+  IF (yearlength /= yearlength_def) CALL warn_ignored('yearlength', 'not used by the CLI driver')
+  IF (niter_per_max /= niter_per_max_def) CALL warn_ignored('niter_per_max', 'not used by the CLI driver')
+  IF (z_Tw_m(1) /= z_Tw_m_def) CALL warn_ignored('z_Tw_m', 'water temperature measurement depth is not used')
+  IF (c_relax_c /= c_relax_c_def) CALL warn_ignored('c_relax_c', &
+    'FLake uses the compile-time constant c_relax_C from flake_parameters')
+  IF (nband_optic /= nband_optic_def) CALL warn_ignored('nband_optic', &
+    'only single-band water optics (extincoef_optic) is supported')
+  IF (frac_optic /= frac_optic_def) CALL warn_ignored('frac_optic', &
+    'only single-band water optics (extincoef_optic) is supported')
+  IF (gamin /= 0.0_ireals .OR. gamax /= 0.0_ireals .OR. m1 /= 0.0_ireals .OR. m2 /= 0.0_ireals &
+      .OR. sigm /= 0.0_ireals .OR. variablegamma .OR. oldreplace) &
+    CALL warn_ignored('gamin/gamax/m1/m2/sigm/variablegamma/oldreplace', &
+      'variable extinction coefficient is not implemented')
 
   ! Resolve paths for meteofile and outputfile
   resolved_meteofile = TRIM(meteofile)
@@ -197,23 +275,26 @@ PROGRAM flake_cli
   END IF
 
   IF (.NOT. file_exists) THEN
-    WRITE(*, '(A, A)') 'Error: Meteorological forcing file not found: ', TRIM(meteofile)
+    WRITE(ERROR_UNIT, '(A, A)') 'Error: Meteorological forcing file not found: ', TRIM(meteofile)
     STOP 3
   END IF
 
-  resolved_outputfile = TRIM(outputfile)
-  IF (LEN_TRIM(nml_dir) > 0 .AND. INDEX(resolved_outputfile, '/') == 0) THEN
-    resolved_outputfile = TRIM(nml_dir) // TRIM(outputfile)
-  END IF
-
-  ! Validate simulation inputs
-  IF (save_interval_n <= 0) THEN
-    WRITE(*, '(A)') 'Warning: save_interval_n must be positive. Defaulting to 1.'
-    save_interval_n = 1
-  END IF
-  IF (extincoef_optic <= 0.0_ireals) THEN
-    WRITE(*, '(A)') 'Warning: extincoef_optic must be positive. Defaulting to 1.0.'
-    extincoef_optic = 1.0_ireals
+  IF (LEN_TRIM(output_override) > 0) THEN
+    IF (is_directory(output_override)) THEN
+      slash_pos = INDEX(outputfile, '/', BACK=.TRUE.)
+      IF (output_override(LEN_TRIM(output_override):LEN_TRIM(output_override)) == '/') THEN
+        resolved_outputfile = TRIM(output_override) // TRIM(outputfile(slash_pos+1:))
+      ELSE
+        resolved_outputfile = TRIM(output_override) // '/' // TRIM(outputfile(slash_pos+1:))
+      END IF
+    ELSE
+      resolved_outputfile = TRIM(output_override)
+    END IF
+  ELSE
+    resolved_outputfile = TRIM(outputfile)
+    IF (LEN_TRIM(nml_dir) > 0 .AND. INDEX(resolved_outputfile, '/') == 0) THEN
+      resolved_outputfile = TRIM(nml_dir) // TRIM(outputfile)
+    END IF
   END IF
 
   ! Coriolis parameter
@@ -249,6 +330,9 @@ PROGRAM flake_cli
   ! optical parameters, so uninitialized derived types must never be passed.
   opt_i = opticpar_ice_opaque
   opt_s = opticpar_snow_opaque
+  ! flake_interface recomputes all three albedos on every call (water: reference
+  ! value, ice/snow: Mironov-Ritter temperature-dependent formula), so these
+  ! initial values only need to be defined; they are not user-configurable.
   alb_w = albedo_water_ref
   alb_i = albedo_whiteice_ref
   alb_s = albedo_whiteice_ref
@@ -256,23 +340,23 @@ PROGRAM flake_cli
   ! Open meteo forcing file
   OPEN(UNIT=20, FILE=TRIM(resolved_meteofile), STATUS='OLD', ACTION='READ', IOSTAT=ios)
   IF (ios /= 0) THEN
-    WRITE(*, '(A, A)') 'Error opening meteo file: ', TRIM(resolved_meteofile)
+    WRITE(ERROR_UNIT, '(A, A)') 'Error opening meteo file: ', TRIM(resolved_meteofile)
     STOP 4
   END IF
 
   ! Open output result file
   OPEN(UNIT=30, FILE=TRIM(resolved_outputfile), STATUS='REPLACE', ACTION='WRITE', IOSTAT=ios)
   IF (ios /= 0) THEN
-    WRITE(*, '(A, A)') 'Error opening output file: ', TRIM(resolved_outputfile)
+    WRITE(ERROR_UNIT, '(A, A)') 'Error opening output file: ', TRIM(resolved_outputfile)
     STOP 5
   END IF
 
-  ! Write file headers
+  ! Write file headers (columns are whitespace-separated)
   WRITE(30, '(A)') 'Results from FLAKE simulations.'
-  WRITE(30, '(A)') ' No     time         Ts            Tm            Tb            ufr_a         ufr_w         Wconv         Qw            Q_se          Q_la          I_w           Q_lwa         Q_lww         h_ML          C_T           H_B1          T_B1         Qbot           H_ice        H_snow        T_ice         T_snow      Extinction_Coeff'
+  WRITE(30, '(A)') ' No        time         Ts            Tm            Tb            ufr_a         ufr_w         Wconv         Qw            Q_se          Q_la          I_w           Q_lwa         Q_lww         h_ML          C_T           H_B1          T_B1         Qbot           H_ice        H_snow        T_ice         T_snow      Extinction_Coeff'
 
   ! Output initial state at t = 0
-  WRITE(30, '(1X, I5, 23(1X, G13.5e4))') &
+  WRITE(30, '(1X, I8, 23(1X, G13.5e4))') &
     0, 0.0_ireals, &
     T_sfc - tpl_T_f, T_mnw - tpl_T_f, T_bot - tpl_T_f, &
     0.0_ireals, 0.0_ireals, 0.0_ireals, &
@@ -284,23 +368,52 @@ PROGRAM flake_cli
     opt_w%extincoef_optic(1)
 
   num_steps_done = 0
+  meteo_line_no = 0
 
   ! Time stepping simulation loop
   DO istep = 1, time_step_number
-    READ(20, *, IOSTAT=ios) istep_read, I_atm_in, T_a_c, e_a_hPa, U_a_in, cl_tot
-    IF (ios /= 0) THEN
-      WRITE(*, '(A, I6, A)') 'Notice: End of meteo data reached at step ', istep - 1, '.'
+    ! Read the next non-blank record of the meteo file
+    DO
+      READ(20, '(A)', IOSTAT=ios, IOMSG=errmsg) meteo_line
+      IF (ios /= 0) EXIT
+      meteo_line_no = meteo_line_no + 1
+      IF (LEN_TRIM(meteo_line) > 0) EXIT
+    END DO
+    IF (ios == IOSTAT_END) THEN
+      IF (num_steps_done == 0) THEN
+        WRITE(ERROR_UNIT, '(A, A)') 'Error: meteo file contains no records: ', TRIM(resolved_meteofile)
+        CLOSE(30)
+        STOP 7
+      END IF
+      WRITE(ERROR_UNIT, '(A, A, A, I0, A, I0, A)') 'Warning: meteo file ', TRIM(resolved_meteofile), &
+        ' ended after ', num_steps_done, ' records but time_step_number = ', time_step_number, &
+        '; simulation stopped early.'
       EXIT
+    ELSE IF (ios /= 0) THEN
+      WRITE(ERROR_UNIT, '(A, A, A, I0, A, A)') 'Error reading meteo file ', TRIM(resolved_meteofile), &
+        ' after line ', meteo_line_no, ': ', TRIM(errmsg)
+      CLOSE(30)
+      STOP 7
+    END IF
+
+    READ(meteo_line, *, IOSTAT=ios, IOMSG=errmsg) istep_read, I_atm_in, T_a_c, e_a_hPa, U_a_in, cl_tot
+    IF (ios /= 0) THEN
+      WRITE(ERROR_UNIT, '(A, A, A, I0, A)') 'Error: cannot parse meteo file ', TRIM(resolved_meteofile), &
+        ', line ', meteo_line_no, ':'
+      WRITE(ERROR_UNIT, '(2X, A)') TRIM(meteo_line)
+      WRITE(ERROR_UNIT, '(2X, A)') 'expected 6 values: step(integer) I_atm[W/m2] T_a[C] e_a[hPa] U_a[m/s] cloud[0-1]'
+      CLOSE(30)
+      STOP 7
     END IF
 
     T_a_k   = T_a_c + tpl_T_f
     e_a_Pa  = e_a_hPa * 100.0_ireals
-    q_a_in  = SfcFlx_spechum(e_a_Pa, P_a)
+    q_a_in  = SfcFlx_spechum(e_a_Pa, p_a_pa)
     Q_lw_in = -SfcFlx_lwradatm(T_a_k, e_a_Pa, cl_tot, cl_tot)
     dMsnow_in = 0.0_ireals
 
     CALL flake_interface(dMsnow_in, I_atm_in, Q_lw_in, z_wind_m(1), z_Taqa_m(1), &
-                         U_a_in, T_a_k, q_a_in, P_a, &
+                         U_a_in, T_a_k, q_a_in, p_a_pa, &
                          depth_w_lk, fetch_lk, depth_bs_lk, T_bs_lk + tpl_T_f, par_coriolis, del_time_lk, &
                          T_snow, T_ice, T_mnw, T_wML, T_bot, T_B1, &
                          C_T, h_snow, h_ice, h_ML, H_B1, T_sfc, &
@@ -311,18 +424,21 @@ PROGRAM flake_cli
     ! Diagnostics: reuse surface fluxes stored in SfcFlx by flake_interface's
     ! call to SfcFlx_momsenlat (computed with previous-step T_sfc and h_ice).
     ! Air density at the surface matches SfcFlx_momsenlat (saturation specific
-    ! humidity at T_sfc, then SfcFlx_rhoair(T_s, q_s, P_a)). Do not use
+    ! humidity at T_sfc, then SfcFlx_rhoair(T_s, q_s, p_a_pa)). Do not use
     ! u_star_a_sf directly for ufr_a because it stores u_star_st rather than
     ! SQRT(-Q_mom / rho_air) when molecular or convective limits apply.
     rho_air = SfcFlx_rhoair(T_sfc, &
-                            SfcFlx_spechum(SfcFlx_satwvpres(T_sfc, h_ice), P_a), &
-                            P_a)
+                            SfcFlx_spechum(SfcFlx_satwvpres(T_sfc, h_ice), p_a_pa), &
+                            p_a_pa)
     ufr_a   = SQRT(MAX(0.0_ireals, -Q_mom_a_sf / rho_air))
     ufr_w   = u_star_w_flk
     Wconv   = w_star_sfc_flk
     Qw      = Q_w_flk
-    Q_se    = Q_sens_a_sf
-    Q_la    = Q_lat_a_sf
+    ! Output convention: all heat fluxes positive downward (into the lake), as
+    ! in the IGB FLake output, so that Qw = Q_lwa + Q_lww + Q_se + Q_la over
+    ! open water. SfcFlx stores sensible/latent fluxes positive upward.
+    Q_se    = -Q_sens_a_sf
+    Q_la    = -Q_lat_a_sf
     I_w_diag = I_w_flk
     Q_lwa   = Q_lw_in
     Q_lww   = -SfcFlx_lwradwsfc(T_sfc)
@@ -346,7 +462,7 @@ PROGRAM flake_cli
     sim_time_days = REAL(istep, KIND=ireals) * del_time_lk / 86400.0_ireals
 
     IF (MOD(istep, save_interval_n) == 0) THEN
-      WRITE(30, '(1X, I5, 23(1X, G13.5e4))') &
+      WRITE(30, '(1X, I8, 23(1X, G13.5e4))') &
         istep, sim_time_days, &
         T_sfc - tpl_T_f, T_mnw - tpl_T_f, T_bot - tpl_T_f, &
         ufr_a, ufr_w, Wconv, &
@@ -364,5 +480,52 @@ PROGRAM flake_cli
 
   WRITE(*, '(" End of calculation, number of time steps: ", F10.0)') REAL(num_steps_done, KIND=ireals)
   WRITE(*, '(" Results are written to:  ", A)') TRIM(resolved_outputfile)
+
+CONTAINS
+
+  ! Handle the IOSTAT of a namelist group read: a missing group (end of file)
+  ! falls back to defaults, any other error aborts with the compiler message.
+  SUBROUTINE check_nml_read(group)
+    CHARACTER(LEN=*), INTENT(IN) :: group
+    IF (ios == IOSTAT_END) THEN
+      WRITE(ERROR_UNIT, '(A, A, A)') 'Notice: &', group, ' namelist not found, using defaults'
+    ELSE IF (ios /= 0) THEN
+      WRITE(ERROR_UNIT, '(A, A, A, A)') 'Error: cannot read &', group, ' namelist in ', TRIM(nml_filename)
+      WRITE(ERROR_UNIT, '(2X, A)') TRIM(errmsg)
+      STOP 2
+    END IF
+  END SUBROUTINE check_nml_read
+
+  ! Report an invalid parameter value (counted in n_invalid) when ok is false.
+  SUBROUTINE require(ok, name, val, rule)
+    LOGICAL, INTENT(IN) :: ok
+    CHARACTER(LEN=*), INTENT(IN) :: name, rule
+    REAL(ireals), INTENT(IN) :: val
+    IF (.NOT. ok) THEN
+      WRITE(ERROR_UNIT, '(A, A, A, G0.6, A, A)') 'Error: invalid ', name, ' = ', val, ': ', rule
+      n_invalid = n_invalid + 1
+    END IF
+  END SUBROUTINE require
+
+  SUBROUTINE warn_ignored(name, reason)
+    CHARACTER(LEN=*), INTENT(IN) :: name, reason
+    WRITE(ERROR_UNIT, '(A, A, A, A, A)') 'Warning: ', name, ' is set to a non-default value but ignored (', &
+      reason, ')'
+  END SUBROUTINE warn_ignored
+
+  ! True if path ends with '/' or names an existing directory.
+  LOGICAL FUNCTION is_directory(path)
+    CHARACTER(LEN=*), INTENT(IN) :: path
+    INTEGER :: n
+    n = LEN_TRIM(path)
+    is_directory = .FALSE.
+    IF (n == 0) RETURN
+    IF (path(n:n) == '/') THEN
+      is_directory = .TRUE.
+      RETURN
+    END IF
+    ! "<dir>/." exists only if <dir> is a directory
+    INQUIRE(FILE=path(1:n) // '/.', EXIST=is_directory)
+  END FUNCTION is_directory
 
 END PROGRAM flake_cli

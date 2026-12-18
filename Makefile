@@ -1,63 +1,57 @@
-FC ?= gfortran
-FFLAGS ?= -O3 -fPIC -ffree-line-length-none
+# Thin convenience wrapper around CMake (the only real build system).
+#
+#   make / make build     configure + build (Release) in $(BUILD_DIR)
+#   make test             build and run ctest (incl. reference comparison)
+#   make debug            Debug build with runtime checks in $(DEBUG_BUILD_DIR)
+#   make test-debug       run ctest on the Debug build
+#   make install          install into $(PREFIX) (honours DESTDIR)
+#   make clean            remove build directories and example outputs
+#
+# Pass extra CMake options with CMAKE_ARGS="-DFLAKE_ENABLE_WARNINGS=ON".
+# `make FC=gfortran` selects the Fortran compiler on the first configure.
+
+CMAKE ?= cmake
+CTEST ?= ctest
+BUILD_DIR ?= build
+DEBUG_BUILD_DIR ?= build-debug
+BUILD_TYPE ?= Release
 PREFIX ?= /usr/local
+CMAKE_ARGS ?=
 
-SRC_DIR = src
-APP_DIR = app
-BUILD_DIR = build
-BIN_DIR = $(BUILD_DIR)/bin
-OBJ_DIR = $(BUILD_DIR)/obj
+# GNU make predefines FC=f77, so only forward FC given on the make command line
+# (CMake itself already honours an FC environment variable).
+ifneq ($(filter command line override,$(origin FC)),)
+  CMAKE_ARGS += -DCMAKE_Fortran_COMPILER=$(FC)
+endif
 
-MODULE_SRCS = \
-	$(SRC_DIR)/data_parameters.f90 \
-	$(SRC_DIR)/flake_derivedtypes.f90 \
-	$(SRC_DIR)/flake_parameters.f90 \
-	$(SRC_DIR)/flake_configure.f90 \
-	$(SRC_DIR)/flake_albedo_ref.f90 \
-	$(SRC_DIR)/flake_paramoptic_ref.f90 \
-	$(SRC_DIR)/flake.f90 \
-	$(SRC_DIR)/SfcFlx.f90 \
-	$(SRC_DIR)/src_flake_interface_1D.f90
+.PHONY: all build test debug test-debug install clean wasm test-wasm docker docker-stream docker-test
 
-MODULE_OBJS = $(patsubst $(SRC_DIR)/%.f90,$(OBJ_DIR)/%.o,$(MODULE_SRCS))
+all: build
 
-TARGET = $(BIN_DIR)/flake
-LIBTARGET = $(BUILD_DIR)/libflake.a
+build:
+	$(CMAKE) -S . -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) $(CMAKE_ARGS)
+	$(CMAKE) --build $(BUILD_DIR) --parallel
 
-.PHONY: all clean test install wasm test-wasm docker docker-stream docker-test
+test: build
+	cd $(BUILD_DIR) && $(CTEST) --output-on-failure
 
-all: $(TARGET) $(LIBTARGET)
+debug:
+	$(MAKE) build BUILD_DIR=$(DEBUG_BUILD_DIR) BUILD_TYPE=Debug
+
+test-debug:
+	$(MAKE) test BUILD_DIR=$(DEBUG_BUILD_DIR) BUILD_TYPE=Debug
+
+install: build
+	DESTDIR=$(DESTDIR) $(CMAKE) --install $(BUILD_DIR) --prefix $(PREFIX)
+
+clean:
+	rm -rf $(BUILD_DIR) $(DEBUG_BUILD_DIR)
+	rm -f examples/*/*.rslt
 
 wasm:
 	./test/build_and_test_wasm.sh
 
 test-wasm: wasm
-
-$(TARGET): $(LIBTARGET) $(APP_DIR)/flake_cli.f90 | $(BIN_DIR)
-	$(FC) $(FFLAGS) -I$(OBJ_DIR) $(APP_DIR)/flake_cli.f90 $(LIBTARGET) -o $@
-
-$(LIBTARGET): $(MODULE_OBJS)
-	ar rcs $@ $^
-
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.f90 | $(OBJ_DIR)
-	$(FC) $(FFLAGS) -J$(OBJ_DIR) -I$(SRC_DIR) -c $< -o $@
-
-$(OBJ_DIR):
-	mkdir -p $(OBJ_DIR)
-
-$(BIN_DIR):
-	mkdir -p $(BIN_DIR)
-
-test: $(TARGET)
-	@echo "=== Running FLake Verification Tests ==="
-	$(TARGET) examples/Heiligensee80-96/Heiligensee80-96.nml
-	$(TARGET) examples/Mueggelsee80-96/Mueggelsee80-96.nml
-	$(TARGET) examples/Stechlin94-98/Stechlin94-98.nml
-	@echo "All tests passed successfully!"
-
-clean:
-	rm -rf $(BUILD_DIR)
-	rm -f examples/*/*.rslt
 
 docker:
 	nix build .#docker
@@ -68,10 +62,4 @@ docker-stream:
 
 docker-test: docker
 	@echo "=== Running FLake Container Verification Test ==="
-	docker run --rm flake:latest /opt/flake/examples/Heiligensee80-96/Heiligensee80-96.nml
-
-install: $(TARGET) $(LIBTARGET)
-	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib $(DESTDIR)$(PREFIX)/include/flake
-	install -m 755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/
-	install -m 644 $(LIBTARGET) $(DESTDIR)$(PREFIX)/lib/
-	install -m 644 $(SRC_DIR)/*.f90 $(SRC_DIR)/*.incf $(DESTDIR)$(PREFIX)/include/flake/
+	docker run --rm flake:latest /opt/flake/examples/Heiligensee80-96/Heiligensee80-96.nml /workspace/

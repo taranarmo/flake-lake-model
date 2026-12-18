@@ -1,5 +1,6 @@
 # Build artifacts
 build/
+build-debug/
 build_wasm/
 *.o
 *.mod
@@ -23,3 +24,6 @@ examples/*/*.rslt
 .direnv/
 result
 result-*
+
+# Python
+__pycache__/

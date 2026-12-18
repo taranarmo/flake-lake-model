@@ -23,6 +23,7 @@ z_Taqa_m(1) =  2.00,
 z_Tw_m(1)   =  0.00,
 meteofile     = 'Potsdam80-96.dat'
 outputfile    = 'Heiligensee80-96.rslt'
+p_a_pa        = 1.0E5		! surface air pressure [Pa] as in the IGB online setup (CLI default 101325)
 /
 
 

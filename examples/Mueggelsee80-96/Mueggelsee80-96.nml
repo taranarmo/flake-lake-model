@@ -23,6 +23,7 @@ z_Taqa_m(1) =  2.00,		!height of the air temperature measurements [m]
 z_Tw_m(1)   =  0.00,		!depth of the water temperature measurements [m] (CURRENTLY NOT USED)
 meteofile     = 'Potsdam80-96.dat'	!input filename for meteorological information
 outputfile    = 'Mueggelsee80-96.rslt'	!filename for output
+p_a_pa        = 1.0E5		! surface air pressure [Pa] as in the IGB online setup (CLI default 101325)
 /
 
 

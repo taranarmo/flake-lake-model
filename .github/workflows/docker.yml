@@ -8,11 +8,33 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
+# Read-only by default; only the publish job (never run for pull requests)
+# gets permission to write packages.
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Release build + ctest (incl. reference comparison)
+        run: nix build -L .#checks.x86_64-linux.default
+
+      - name: Debug build with runtime checks (FLAKE_ENABLE_CHECKS) + ctest
+        run: nix build -L .#checks.x86_64-linux.debug
+
+      - name: Evaluate all flake outputs
+        run: nix flake check -L
+
   docker-nix:
     runs-on: ubuntu-latest
     steps:
@@ -48,31 +70,6 @@ jobs:
           docker run --rm -v /tmp/test-vol:/workspace flake:latest Stechlin94-98.nml
           test -s /tmp/test-vol/Stechlin94-98.rslt
 
-      - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Tag and Publish Nix Docker Image
-        if: github.event_name != 'pull_request'
-        run: |
-          IMAGE_NAME="ghcr.io/${{ github.repository_owner }}/flake-lake-model"
-          IMAGE_NAME=$(echo "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
-          
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/}"
-            docker tag flake:latest "$IMAGE_NAME:$VERSION"
-            docker push "$IMAGE_NAME:$VERSION"
-          fi
-          
-          if [[ "${{ github.ref }}" == "refs/heads/master" || "${{ github.ref }}" == "refs/heads/main" ]]; then
-            docker tag flake:latest "$IMAGE_NAME:latest"
-            docker push "$IMAGE_NAME:latest"
-          fi
-
   docker-fallback-alpine:
     runs-on: ubuntu-latest
     steps:
@@ -82,7 +79,57 @@ jobs:
       - name: Build Alpine Dockerfile
         run: docker build -t flake:alpine .
 
-      - name: Verify Alpine Dockerfile execution
+      - name: Verify Alpine Dockerfile execution (non-root user)
         run: |
           docker run --rm flake:alpine --help
           docker run --rm flake:alpine /opt/flake/examples/Heiligensee80-96/Heiligensee80-96.nml
+          test "$(docker run --rm --entrypoint id flake:alpine -u)" != "0"
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [ test, docker-nix, docker-fallback-alpine ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v30
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build and load Nix Docker image
+        run: |
+          nix build .#docker
+          docker load < result
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag and Publish Nix Docker Image
+        run: |
+          IMAGE_NAME="ghcr.io/${{ github.repository_owner }}/flake-lake-model"
+          IMAGE_NAME=$(echo "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+
+          # Every published build is also addressable by its commit SHA.
+          docker tag flake:latest "$IMAGE_NAME:sha-${GITHUB_SHA}"
+          docker push "$IMAGE_NAME:sha-${GITHUB_SHA}"
+
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/}"
+            docker tag flake:latest "$IMAGE_NAME:$VERSION"
+            docker push "$IMAGE_NAME:$VERSION"
+          fi
+
+          if [[ "$GITHUB_REF" == "refs/heads/master" || "$GITHUB_REF" == "refs/heads/main" ]]; then
+            docker tag flake:latest "$IMAGE_NAME:latest"
+            docker push "$IMAGE_NAME:latest"
+          fi

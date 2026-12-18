@@ -1,0 +1,15 @@
+# Keep the build context to sources only
+.git
+.github
+.direnv
+build/
+build-*/
+build_wasm/
+result
+result-*
+*.rslt
+*.o
+*.mod
+*.a
+*.swp
+*~
