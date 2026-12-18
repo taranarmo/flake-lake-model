@@ -20,16 +20,17 @@ option(FLAKE_ENABLE_WARNINGS "Enable compiler warnings (-Wall -Wextra)" OFF)
 option(FLAKE_ENABLE_CHECKS
   "Enable runtime checks (bounds, FP traps, signalling-NaN initialization)"
   ${_flake_checks_default})
+option(FLAKE_BUILD_SHARED
+  "Build the shared library libflake with the C API (include/flake.h)" ON)
 
-# Compiler flags
+# Compiler flags (Fortran only; the optional C API smoke test is C)
 if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
-  add_compile_options(-fPIC -ffree-line-length-none)
+  add_compile_options("$<$<COMPILE_LANGUAGE:Fortran>:-fPIC;-ffree-line-length-none>")
   if(FLAKE_ENABLE_WARNINGS)
-    add_compile_options(-Wall -Wextra)
+    add_compile_options("$<$<COMPILE_LANGUAGE:Fortran>:-Wall;-Wextra>")
   endif()
   if(FLAKE_ENABLE_CHECKS)
-    add_compile_options(-g -fbacktrace -fcheck=all
-                        -ffpe-trap=invalid,zero,overflow -finit-real=snan)
+    add_compile_options("$<$<COMPILE_LANGUAGE:Fortran>:-g;-fbacktrace;-fcheck=all;-ffpe-trap=invalid,zero,overflow;-finit-real=snan>")
   endif()
 elseif(FLAKE_ENABLE_WARNINGS OR FLAKE_ENABLE_CHECKS)
   message(WARNING "FLAKE_ENABLE_WARNINGS/FLAKE_ENABLE_CHECKS are only implemented "
@@ -67,6 +68,25 @@ target_include_directories(flake_core
 # FLake CLI driver executable
 add_executable(flake app/flake_cli.f90)
 target_link_libraries(flake PRIVATE flake_core)
+
+# Shared library with the C API (app/flake_capi.f90, include/flake.h). It
+# contains the whole model, linked in from flake_core. Its own module file is
+# kept out of FLAKE_MODULE_DIR, so it is not installed.
+if(FLAKE_BUILD_SHARED)
+  set_target_properties(flake_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  add_library(flake_shared SHARED app/flake_capi.f90)
+  target_link_libraries(flake_shared PRIVATE flake_core)
+  target_include_directories(flake_shared PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
+  set_target_properties(flake_shared PROPERTIES
+    OUTPUT_NAME flake
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+    Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/modules_capi
+  )
+endif()
 
 # Testing. All outputs are written into the build directory.
 enable_testing()
@@ -117,6 +137,25 @@ set_tests_properties(cli_rejects_unknown_variable PROPERTIES PASS_REGULAR_EXPRES
 set_tests_properties(cli_rejects_invalid_value PROPERTIES PASS_REGULAR_EXPRESSION
   "invalid depth_w_lk.*STOP 6;STOP 6.*invalid depth_w_lk")
 
+# C API: a C program that includes flake.h, links libflake and checks one step
+# and the input validation. Needs a C compiler; skipped without one.
+if(FLAKE_BUILD_SHARED)
+  include(CheckLanguage)
+  check_language(C)
+  if(CMAKE_C_COMPILER)
+    enable_language(C)
+    add_executable(capi_smoke test/capi_smoke.c)
+    target_link_libraries(capi_smoke PRIVATE flake_shared)
+    set_target_properties(capi_smoke PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(capi_smoke PRIVATE -Wall -Wextra -pedantic -Werror)
+    endif()
+    add_test(NAME capi_smoke COMMAND capi_smoke)
+  else()
+    message(STATUS "No C compiler found: the C API smoke test is disabled")
+  endif()
+endif()
+
 # Installation rules
 install(TARGETS flake flake_core
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
@@ -127,3 +166,11 @@ install(DIRECTORY ${FLAKE_MODULE_DIR}/
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/flake
   FILES_MATCHING PATTERN "*.mod"
 )
+if(FLAKE_BUILD_SHARED)
+  install(TARGETS flake_shared
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  )
+  install(FILES include/flake.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
