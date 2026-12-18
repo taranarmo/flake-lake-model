@@ -10,7 +10,7 @@ jobs:
   native-build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # python3 enables the reference-comparison and Python binding tests,
       # gcc the C API smoke test.
@@ -35,10 +35,10 @@ jobs:
   lfortran-wasm-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v30
+        uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
