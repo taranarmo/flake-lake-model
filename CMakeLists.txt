@@ -154,6 +154,18 @@ if(FLAKE_BUILD_SHARED)
   else()
     message(STATUS "No C compiler found: the C API smoke test is disabled")
   endif()
+
+  # Python bindings (python/flake_lake): unit tests, and agreement with the
+  # CLI on the examples (the CLI is run into a temporary directory).
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME python_bindings
+      COMMAND ${Python3_EXECUTABLE} -m unittest discover -v
+              -s ${CMAKE_CURRENT_SOURCE_DIR}/python/tests
+    )
+    set_tests_properties(python_bindings PROPERTIES ENVIRONMENT
+      "FLAKE_LIB=$<TARGET_FILE:flake_shared>;FLAKE_CLI=$<TARGET_FILE:flake>;FLAKE_EXAMPLES=${CMAKE_CURRENT_SOURCE_DIR}/examples;PYTHONDONTWRITEBYTECODE=1"
+    )
+  endif()
 endif()
 
 # Installation rules

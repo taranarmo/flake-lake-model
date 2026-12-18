@@ -27,3 +27,4 @@ result-*
 
 # Python
 __pycache__/
+*.egg-info/

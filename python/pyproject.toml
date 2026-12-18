@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flake-lake"
+version = "1.0.0"
+description = "Python bindings (ctypes) of the FLake fresh-water lake model"
+license = "MIT"
+requires-python = ">=3.8"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Fortran",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: Scientific/Engineering :: Hydrology",
+]
+
+[project.optional-dependencies]
+numpy = ["numpy"]
+
+[project.urls]
+Homepage = "https://github.com/taranarmo/flake-lake-model"
+
+[tool.setuptools]
+packages = ["flake_lake"]
+
+# A shared library copied next to the modules (libflake.so etc.) is shipped
+# and found at run time; it is not built by this package (use CMake).
+[tool.setuptools.package-data]
+flake_lake = ["libflake.so*", "libflake*.dylib", "*flake.dll"]
