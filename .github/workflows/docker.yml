@@ -32,6 +32,9 @@ jobs:
       - name: Debug build with runtime checks (FLAKE_ENABLE_CHECKS) + ctest
         run: nix build -L .#checks.x86_64-linux.debug
 
+      - name: Python bindings, installed package (incl. CLI parity)
+        run: nix build -L .#checks.x86_64-linux.python
+
       - name: Evaluate all flake outputs
         run: nix flake check -L
 

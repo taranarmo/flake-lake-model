@@ -12,8 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # python3 enables the reference-comparison and Python binding tests,
+      # gcc the C API smoke test.
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y gfortran cmake make
+        run: sudo apt-get update && sudo apt-get install -y gfortran gcc cmake make python3
 
       - name: Build with CMake
         run: |

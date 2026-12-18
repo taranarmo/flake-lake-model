@@ -24,7 +24,10 @@ import unittest
 import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+try:  # an installed package (or PYTHONPATH) wins over the source tree
+    import flake_lake  # noqa: F401
+except ImportError:
+    sys.path.insert(0, os.path.dirname(HERE))
 
 from flake_lake.cli_compat import format_g13_5e4, run_namelist, write_rslt  # noqa: E402
 

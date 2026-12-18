@@ -7,7 +7,10 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+try:  # an installed package (or PYTHONPATH) wins over the source tree
+    import flake_lake  # noqa: F401
+except ImportError:
+    sys.path.insert(0, os.path.dirname(HERE))
 
 import flake_lake  # noqa: E402
 from flake_lake import FlakeError, Forcing, Lake, State, columns, run  # noqa: E402

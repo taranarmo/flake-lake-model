@@ -36,6 +36,39 @@
           doCheck = true;
         };
 
+        # Python bindings (python/flake_lake) using the shared library of
+        # flakePackage, which is linked into the package directory. The tests
+        # run against the installed package and the packaged CLI.
+        flakePython = pkgs.python3Packages.buildPythonPackage {
+          pname = "flake-lake";
+          inherit version;
+          pyproject = true;
+          src = "${src}/python";
+
+          build-system = [ pkgs.python3Packages.setuptools ];
+
+          postInstall = ''
+            ln -s ${flakePackage}/lib/libflake.so \
+              $out/${pkgs.python3.sitePackages}/flake_lake/libflake.so
+          '';
+
+          pythonImportsCheck = [ "flake_lake" ];
+
+          checkPhase = ''
+            runHook preCheck
+            tests=$PWD/tests
+            export PYTHONPATH=$out/${pkgs.python3.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}
+            export FLAKE_CLI=${flakePackage}/bin/flake
+            export FLAKE_EXAMPLES=${src}/examples
+            unset FLAKE_LIB
+            # Outside the source tree, so that the installed package is tested.
+            cd "$TMPDIR"
+            python -m unittest discover -v -s "$tests"
+            cd - >/dev/null
+            runHook postCheck
+          '';
+        };
+
         # Debug build with runtime checks (bounds, FP traps, sNaN init) + ctest.
         flakePackageDebug = flakePackage.overrideAttrs (old: {
           pname = "flake-lake-model-debug";
@@ -85,12 +118,16 @@
       in {
         packages.default = flakePackage;
         packages.model = flakePackage;
+        packages.python = flakePython;
         packages.docker = dockerImage;
         packages.dockerStream = dockerStream;
 
-        # `nix flake check` builds both variants and runs ctest in each.
+        # `nix flake check` builds both variants and runs ctest in each (this
+        # includes the C API and Python binding tests), and tests the Python
+        # package as installed.
         checks.default = flakePackage;
         checks.debug = flakePackageDebug;
+        checks.python = flakePython;
 
         apps.default = {
           type = "app";
