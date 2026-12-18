@@ -17,7 +17,7 @@ Only **4 of the 22 files** in `src/` have been modified:
 
 | File | Lines | Commit | Summary | Impact on Original FLake Behavior |
 |---|---|---|---|---|
-| [`src/src_flake_interface_1D.f90`](src/src_flake_interface_1D.f90#L230-L238) | 230–238 | `8b24fe4`, uncommitted | Preserve caller optical parameters when `1 <= nband_optic <= nband_optic_max`; fall back to the reference optics otherwise | Identical when uninitialized or valid; out-of-range band counts no longer index past the optics arrays |
+| [`src/src_flake_interface_1D.f90`](src/src_flake_interface_1D.f90#L230-L238) | 230–238 | `8b24fe4`, `598600c` | Preserve caller optical parameters when `1 <= nband_optic <= nband_optic_max`; fall back to the reference optics otherwise | Identical when uninitialized or valid; out-of-range band counts no longer index past the optics arrays |
 | [`src/flake_derivedtypes.f90`](src/flake_derivedtypes.f90#L59) | 59 | `4e496dc` | Default-initialize `opticpar_medium%nband_optic = 0` | Ensures uninitialized optics trigger fallback instead of reading garbage |
 | [`src/flake_radflux.incf`](src/flake_radflux.incf#L130-L153) | 130–136, 146–153 | `8b24fe4` | Guard $k \to 0$ limit in integral-mean radiation flux loops | Bit-identical for $k \cdot h \ge 10^{-6}$ and $k \cdot D \ge 10^{-6}$; prevents `/ 0` |
 | [`src/flake_configure.f90`](src/flake_configure.f90#L50) | 50 | `cd4d0d3` | Make `lflk_botsed_use` a mutable `LOGICAL` (default `.TRUE.`) | Identical by default; lets drivers disable bottom sediments at runtime |
@@ -26,7 +26,7 @@ Only **4 of the 22 files** in `src/` have been modified:
 
 ## Detailed Changes
 
-### 1. `src/src_flake_interface_1D.f90` (lines 230–238, commit `8b24fe4`; bounds check added in the working tree, not yet committed)
+### 1. `src/src_flake_interface_1D.f90` (lines 230–238, commits `8b24fe4`; bounds check in `598600c`)
 
 **Before (original `71a3b20`):**
 ```fortran
@@ -44,7 +44,7 @@ IF (opticpar_ice%nband_optic < 1)   opticpar_ice   = opticpar_ice_opaque   ! Opa
 IF (opticpar_snow%nband_optic < 1)  opticpar_snow  = opticpar_snow_opaque  ! Opaque snow
 ```
 
-**After (bounds check, uncommitted):**
+**After (bounds check, `598600c`):**
 ```fortran
 ! Use default values only if not provided by caller. A band count outside
 ! 1..nband_optic_max is treated as "not provided" so that flake_radflux never
