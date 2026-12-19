@@ -21,6 +21,7 @@ numpy = ["numpy"]
 
 [project.urls]
 Homepage = "https://github.com/taranarmo/flake-lake-model"
+Issues = "https://github.com/taranarmo/flake-lake-project/issues"
 
 [tool.setuptools]
 packages = ["flake_lake"]

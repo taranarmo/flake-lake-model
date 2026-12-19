@@ -234,6 +234,11 @@ docker run --rm --user "$(id -u):$(id -g)" -v $(pwd):/workspace flake:alpine lak
 
 `src/` is derived from the original DWD/IGB FLake Fortran 90 source code. Four files in `src/` carry targeted maintenance fixes (while the core physics routines in `src/flake_driver.incf` and `src/SfcFlx*` remain untouched). These changes have not yet been reviewed or approved by the original model authors and are documented in full in [UPSTREAM_CHANGES.md](UPSTREAM_CHANGES.md).
 
+## Related Repositories & Issues
+
+- **Meta-Workspace & Central Issue Tracker:** [`taranarmo/flake-lake-project`](https://github.com/taranarmo/flake-lake-project) — Coordinates this repository with the WebAssembly simulator, hosts deep-dive technical documentation, observational validation, and native-vs-WASM parity tests, and serves as the [central GitHub issue tracker](https://github.com/taranarmo/flake-lake-project/issues/new/choose) for all FLake repositories.
+- **WebAssembly Simulator & Portal:** [`taranarmo/flake-lake-model-wasm`](https://github.com/taranarmo/flake-lake-model-wasm) — Browser-based WASM runtime, JupyterLite notebooks, and GitHub Pages site.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
